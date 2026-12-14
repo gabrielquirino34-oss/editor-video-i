@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Editor de Vídeo com IA</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#5b4bdb"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f5f2;--fg:#1d1d1b;--card:#fff;--line:#dcd9d2;--acc:#5b4bdb;--accfg:#fff;--mut:#6b6a66;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161618;--fg:#f0eee9;--card:#222226;--line:#37373d;--acc:#8b7dff;--accfg:#10101a;--mut:#a09f9a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#161618;--fg:#f0eee9;--card:#222226;--line:#37373d;--acc:#8b7dff;--accfg:#10101a;--mut:#a09f9a;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:14px 16px 4px}
+h1{margin:0;font-size:20px}
+.sub{color:var(--mut);font-size:13px}
+main{display:grid;gap:14px;padding:12px 16px 24px;max-width:1200px;margin:auto}
+@media(min-width:900px){main{grid-template-columns:1.4fr 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.stage{position:relative;background:#000;border-radius:10px;overflow:hidden;display:flex;justify-content:center}
+canvas{max-width:100%;max-height:58vh;display:block}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#bbb;text-align:center;padding:20px}
+.ctl{display:flex;align-items:center;gap:10px;margin-top:10px}
+.ctl input{flex:1}
+#tm{font-variant-numeric:tabular-nums;font-size:13px;color:var(--mut);min-width:84px;text-align:right}
+button,.btn{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+button.pri,.btn.pri{background:var(--acc);color:var(--accfg);border-color:var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.mu{margin-top:8px;font-size:13px;color:var(--mut)}
+.tl{display:flex;gap:8px;overflow-x:auto;margin-top:10px;padding-bottom:6px}
+.cl{flex:0 0 150px;border:1px solid var(--line);border-radius:10px;padding:8px;font-size:12px;background:var(--bg)}
+.cl.on{border-color:var(--acc)}
+.cl b{display:block;font-size:13px}
+.cl .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl .bt{display:flex;gap:4px;margin-top:6px}
+.cl .bt button{padding:2px 8px;font-size:12px}
+.R{display:flex;flex-direction:column;min-height:360px}
+#log{flex:1;overflow-y:auto;max-height:50vh;display:flex;flex-direction:column;gap:8px;padding:4px 2px}
+.m{padding:8px 12px;border-radius:12px;max-width:92%;white-space:pre-wrap}
+.m.u{align-self:flex-end;background:var(--acc);color:var(--accfg)}
+.m.a{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
+.in{display:flex;gap:6px;margin-top:8px}
+.in input{flex:1;font:inherit;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);min-width:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips button{font-size:12px;padding:4px 10px;border-radius:99px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header><h1>🎬 Editor de Vídeo com IA</h1><div class="sub">Envie seus arquivos e peça as edições por conversa. Funciona no celular e no PC.</div></header>
+<main>
+<section class="card L">
+  <div class="stage"><canvas id="cv" width="1280" height="720"></canvas><div id="empty">Adicione vídeos, fotos ou música para começar</div></div>
+  <div class="ctl"><button id="pl" aria-label="Reproduzir">▶</button><input type="range" id="sk" min="0" max="1000" value="0"><span id="tm">0:00 / 0:00</span></div>
+  <div class="row">
+    <label class="btn">🎞️ Vídeos e fotos<input type="file" id="fv" accept="video/*,image/*" multiple hidden></label>
+    <label class="btn">🎵 Música<input type="file" id="fa" accept="audio/*" hidden></label>
+    <button id="key">🔑 Chave da IA</button><button id="ex" class="pri">⬇ Exportar vídeo</button>
+  </div>
+  <div id="mu" class="mu"></div>
+  <div id="tl" class="tl"></div>
+</section>
+<section class="card R">
+  <div id="log"></div>
+  <div class="chips" id="chips"></div>
+  <div class="in"><button id="mic" hidden aria-label="Ditar">🎤</button><input id="tx" placeholder="Ex.: deixe o clipe 2 em câmera lenta"><button id="sd" class="pri">Enviar</button></div>
+</section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const SZ={'16:9':[1280,720],'9:16':[720,1280],'1:1':[720,720]};
+const FIL={none:'none',bw:'grayscale(1)',sepia:'sepia(.9)',vivid:'saturate(1.6) contrast(1.1)',warm:'sepia(.35) saturate(1.3) hue-rotate(-10deg)',cool:'saturate(1.1) hue-rotate(15deg) brightness(1.05)',blur:'blur(4px)',vintage:'sepia(.5) contrast(.9) brightness(1.05)'};
+let clips=[],music=null,aspect='16:9',fade=false,playing=false,t=0,last=0,cur=-1,rec=null,chunks=[],mime='',drag=false;
+const cv=$('#cv'),cx=cv.getContext('2d');
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const fmt=s=>{s=Math.max(0,s|0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const once=(el,ev)=>new Promise(r=>{el.addEventListener(ev,r,{once:true});el.addEventListener('error',r,{once:true})});
+const clipDur=c=>c.type==='image'?c.dur:(c.end-c.start)/c.speed;
+const total=()=>clips.reduce((s,c)=>s+clipDur(c),0);
+function locate(x){let a=0;for(let i=0;i<clips.length;i++){const d=clipDur(clips[i]);if(x<a+d||i===clips.length-1)return{i,lt:clamp(x-a,0,d),d};a+=d}return null}
+function msg(txt,who='a'){const d=document.createElement('div');d.className='m '+who;d.textContent=txt;$('#log').appendChild(d);$('#log').scrollTop=1e9}
+/* áudio */
+let AC,DEST;
+function ac(){if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();DEST=AC.createMediaStreamDestination()}if(AC.state==='suspended')AC.resume();return AC}
+function hook(el){if(el._g)return;ac();const s=AC.createMediaElementSource(el),g=AC.createGain();s.connect(g);g.connect(AC.destination);g.connect(DEST);el._g=g}
+/* arquivos */
+async function addFiles(files){
+  for(const f of files){
+    const url=URL.createObjectURL(f);
+    if(f.type.startsWith('video')){
+      const v=document.createElement('video');v.src=url;v.playsInline=true;v.preload='auto';await once(v,'loadedmetadata');
+      if(!isFinite(v.duration)){msg('Não consegui abrir '+f.name);continue}
+      clips.push({type:'video',name:f.name,el:v,md:v.duration,start:0,end:v.duration,speed:1,filter:'none',text:'',pos:'bottom',vol:1});
+    }else if(f.type.startsWith('image')){
+      const im=new Image();im.src=url;try{await im.decode()}catch(e){msg('Não consegui abrir '+f.name);continue}
+      clips.push({type:'image',name:f.name,el:im,dur:3,filter:'none',text:'',pos:'bottom'});
+    }else if(f.type.startsWith('audio')){
+      const a=new Audio();a.src=url;a.loop=true;a.preload='auto';await once(a,'loadedmetadata');
+      if(music)music.el.pause();
+      music={name:f.name,el:a,md:a.duration,vol:.6};
+    }
+  }
+  cur=-1;refresh();
+}
+$('#fv').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+$('#fa').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+/* edição */
+const T=a=>(a.clip==null||a.clip==='all')?clips:(clips[a.clip-1]?[clips[a.clip-1]]:[]);
+function apply(list){
+  for(const a of list||[]){
+    const ts=T(a);
+    switch(a.op){
+      case'trim':ts.forEach(c=>{if(c.type==='video'){c.start=clamp(+a.start||0,0,c.md-.2);c.end=clamp(+a.end||c.md,c.start+.2,c.md)}});break;
+      case'speed':ts.forEach(c=>{if(c.type==='video')c.speed=clamp(+a.value||1,.25,4)});break;
+      case'filter':ts.forEach(c=>c.filter=FIL[a.value]?a.value:'none');break;
+      case'text':ts.forEach(c=>{c.text=String(a.value||'');c.pos=a.pos||'bottom'});break;
+      case'duration':ts.forEach(c=>{if(c.type==='image')c.dur=clamp(+a.value||3,.5,60)});break;
+      case'volume':ts.forEach(c=>{if(c.type==='video')c.vol=clamp(+a.value,0,1)});break;
+      case'remove':ts.forEach(c=>{const i=clips.indexOf(c);if(i>=0)clips.splice(i,1)});break;
+      case'move':{const c=clips[a.clip-1];if(c){clips.splice(clips.indexOf(c),1);clips.splice(clamp((+a.to||1)-1,0,clips.length),0,c)}break}
+      case'split':{const c=clips[a.clip-1];if(c&&c.type==='video'&&a.at>c.start+.3&&a.at<c.end-.3){const n={...c,start:a.at};c.end=a.at;clips.splice(clips.indexOf(c)+1,0,n)}break}
+      case'music':if(music)music.vol=clamp(+a.value,0,1);break;
+      case'musicOff':if(music){music.el.pause();music=null}break;
+      case'aspect':if(SZ[a.value])aspect=a.value;break;
+      case'fade':fade=!!a.value;break;
+    }
+  }
+  cur=-1;t=Math.min(t,total());refresh();
+}
+function local(x){
+  const s=x.toLowerCase(),A=[];let m;
+  if(/vertical|9:16|tiktok|reels|stories/.test(s))A.push({op:'aspect',value:'9:16'});
+  else if(/quadrad|1:1|feed/.test(s))A.push({op:'aspect',value:'1:1'});
+  else if(/horizontal|16:9|youtube/.test(s))A.push({op:'aspect',value:'16:9'});
+  if(/preto e branco/.test(s))A.push({op:'filter',value:'bw'});
+  if(/sépia|sepia/.test(s))A.push({op:'filter',value:'sepia'});
+  if(/vívid|vivid|coloridas?/.test(s))A.push({op:'filter',value:'vivid'});
+  if(/vintage|retrô/.test(s))A.push({op:'filter',value:'vintage'});
+  const n=(s.match(/clipe (\d+)/)||[])[1];
+  if(/câmera lenta|mais lento/.test(s))A.push({op:'speed',clip:n?+n:'all',value:.5});
+  if(/acelera|mais rápido|2x/.test(s))A.push({op:'speed',clip:n?+n:'all',value:2});
+  if((m=x.match(/texto\s*["“'](.+?)["”']/i)))A.push({op:'text',clip:n?+n:'all',value:m[1]});
+  if((m=s.match(/volume da música.*?(\d+)/)))A.push({op:'music',value:+m[1]/100});
+  if(/(remov|apag|delet)\w*.*clipe (\d+)/.test(s))A.push({op:'remove',clip:+s.match(/clipe (\d+)/)[1]});
+  if(/fade|transi/.test(s))A.push({op:'fade',value:true});
+  return{say:A.length?'Pronto! (modo simples, sem IA)':'Não entendi esse pedido no modo simples. Tente: “preto e branco”, “formato vertical”, “câmera lenta no clipe 1”.',actions:A};
+}
+const state=()=>({clipes:clips.map((c,i)=>({n:i+1,tipo:c.type,nome:c.name,duracao:+clipDur(c).toFixed(1),duracao_do_arquivo:c.md?+c.md.toFixed(1):null,velocidade:c.speed||1,filtro:c.filter,texto:c.text})),musica:music?{nome:music.name,volume:music.vol}:null,formato:aspect,fade});
+async function send(x){
+  x=x.trim();if(!x)return;msg(x,'u');$('#tx').value='';
+  let r=null;
+  try{
+    const K=localStorage.getItem('ak');
+    if(K){
+      const p='Você é o motor de edição de um editor de vídeo. Estado atual: '+JSON.stringify(state())+'\nPedido do usuário: "'+x+'"\nResponda SOMENTE com JSON: {"say":"resposta curta em português","actions":[...]}.\nAções possíveis: {"op":"trim","clip":N,"start":seg,"end":seg} | {"op":"speed","clip":N ou "all","value":0.25 a 4} | {"op":"filter","clip":N ou "all","value":"none|bw|sepia|vivid|warm|cool|blur|vintage"} | {"op":"text","clip":N ou "all","value":"texto","pos":"top|center|bottom"} | {"op":"remove","clip":N} | {"op":"move","clip":N,"to":M} | {"op":"duration","clip":N ou "all","value":seg (fotos)} | {"op":"volume","clip":N ou "all","value":0 a 1} | {"op":"split","clip":N,"at":seg no arquivo} | {"op":"music","value":0 a 1} | {"op":"musicOff"} | {"op":"aspect","value":"16:9|9:16|1:1"} | {"op":"fade","value":true|false}\nClipes são numerados a partir de 1. Tempos em segundos dentro do arquivo original. Se não for possível, explique em "say" e deixe actions vazio.';
+      const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':K,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:1000,messages:[{role:'user',content:p}]})});
+      const j=await res.json();if(!res.ok)throw new Error(j.error&&j.error.message||'erro');
+      r=JSON.parse(j.content.map(i=>i.text||'').join('').replace(/```json|```/g,'').trim());
+    }
+  }catch(e){r=null;msg('Erro na IA: '+e.message+'. Usando o modo simples.')}
+  if(!r||!Array.isArray(r.actions))r=local(x);
+  apply(r.actions);msg(r.say||'Feito!');
+}
+$('#sd').onclick=()=>send($('#tx').value);
+$('#tx').onkeydown=e=>{if(e.key==='Enter')send($('#tx').value)};
+['Preto e branco','Formato vertical','Câmera lenta no clipe 1','Adicionar transições com fade','Música mais baixa'].forEach(s=>{const b=document.createElement('button');b.textContent=s;b.onclick=()=>send(s);$('#chips').appendChild(b)});
+/* ditado */
+
+/* reprodução */
+function activate(loc){
+  clips.forEach(c=>{if(c.type==='video')c.el.pause()});
+  const c=clips[loc.i];if(!c||c.type!=='video')return;
+  if(c.el._g)c.el._g.gain.value=c.vol;
+  c.el.currentTime=c.start+loc.lt*c.speed;c.el.playbackRate=c.speed;
+  if(playing)c.el.play().catch(()=>{});
+}
+function play(){
+  if(!clips.length)return;if(t>=total()-.05)t=0;
+  ac();clips.forEach(c=>c.type==='video'&&hook(c.el));
+  if(music){hook(music.el);music.el.currentTime=t%music.md;music.el.play().catch(()=>{})}
+  playing=true;cur=-1;$('#pl').textContent='⏸';
+}
+function stop(){playing=false;clips.forEach(c=>c.type==='video'&&c.el.pause());if(music)music.el.pause();$('#pl').textContent='▶'}
+$('#pl').onclick=()=>playing?stop():play();
+$('#sk').oninput=e=>{t=e.target.value/1000*total();cur=-1;drag=true;if(playing&&music)music.el.currentTime=t%music.md};
+$('#sk').onchange=()=>drag=false;
+function draw(){
+  const[w,h]=SZ[aspect];if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  cx.filter='none';cx.globalAlpha=1;cx.fillStyle='#000';cx.fillRect(0,0,w,h);
+  const loc=locate(t);if(!loc)return;const c=clips[loc.i];
+  const el=c.el,sw=c.type==='video'?el.videoWidth:el.naturalWidth,sh=c.type==='video'?el.videoHeight:el.naturalHeight;
+  if(sw&&(c.type!=='video'||el.readyState>=2)){
+    const k=Math.max(w/sw,h/sh),dw=sw*k,dh=sh*k;
+    cx.filter=FIL[c.filter]||'none';
+    if(fade)cx.globalAlpha=clamp(Math.min(loc.lt/.4,(loc.d-loc.lt)/.4),0,1);
+    cx.drawImage(el,(w-dw)/2,(h-dh)/2,dw,dh);cx.filter='none';cx.globalAlpha=1;
+  }
+  if(c.text){
+    const fs=Math.round(h*.06);cx.font='700 '+fs+'px system-ui,sans-serif';cx.textAlign='center';cx.lineWidth=fs/6;cx.strokeStyle='#000';cx.fillStyle='#fff';
+    const y=c.pos==='top'?fs*1.6:c.pos==='center'?h/2:h-fs*1.2;cx.strokeText(c.text,w/2,y,w*.9);cx.fillText(c.text,w/2,y,w*.9);
+  }
+}
+function tick(now){
+  requestAnimationFrame(tick);
+  const dt=Math.min(.2,(now-last)/1000);last=now;
+  if(playing){t+=dt;if(t>=total()){t=total();stop();if(rec&&rec.state==='recording'){setTimeout(()=>rec.stop(),400)}}}
+  const loc=locate(t);if(loc&&loc.i!==cur){cur=loc.i;activate(loc)}
+  if(music&&music._g)music.el._g.gain.value=music.vol*(fade?clamp((total()-t)/2,0,1):1);
+  draw();
+  if(!drag)$('#sk').value=total()?t/total()*1000:0;
+  $('#tm').textContent=fmt(t)+' / '+fmt(total());
+}
+/* interface */
+function refresh(){
+  $('#empty').style.display=clips.length?'none':'flex';
+  $('#mu').textContent=music?'🎵 Música: '+music.name+' · volume '+Math.round(music.vol*100)+'%':'Sem música. Envie um arquivo de áudio para usar como trilha.';
+  const tl=$('#tl');tl.innerHTML='';
+  clips.forEach((c,i)=>{
+    const d=document.createElement('div');d.className='cl';
+    const b=document.createElement('b');b.textContent=(c.type==='video'?'🎞️ ':'🖼️ ')+'Clipe '+(i+1);
+    const n=document.createElement('div');n.className='nm';n.textContent=c.name;
+    const inf=document.createElement('div');inf.textContent=fmt(clipDur(c))+'s'+(c.speed&&c.speed!==1?' · '+c.speed+'x':'')+(c.filter!=='none'?' · '+c.filter:'');
+    const bt=document.createElement('div');bt.className='bt';
+    [['◀',()=>apply([{op:'move',clip:i+1,to:i}])],['▶',()=>apply([{op:'move',clip:i+1,to:i+2}])],['✕',()=>apply([{op:'remove',clip:i+1}])]].forEach(([l,f])=>{const x=document.createElement('button');x.textContent=l;x.onclick=f;bt.appendChild(x)});
+    d.append(b,n,inf,bt);tl.appendChild(d);
+  });
+}
+/* exportar */
+$('#ex').onclick=()=>{
+  if(!clips.length){msg('Adicione pelo menos um vídeo ou foto antes de exportar.');return}
+  if(!window.MediaRecorder){msg('Seu navegador não suporta exportação. Use Chrome, Edge ou Safari atualizados.');return}
+  stop();t=0;cur=-1;ac();clips.forEach(c=>c.type==='video'&&hook(c.el));if(music)hook(music.el);
+  const cs=cv.captureStream(30);DEST.stream.getAudioTracks().forEach(x=>cs.addTrack(x));
+  mime=['video/mp4;codecs=avc1','video/webm;codecs=vp9,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+  chunks=[];rec=new MediaRecorder(cs,mime?{mimeType:mime,videoBitsPerSecond:5e6}:{});
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  rec.onstop=async()=>{
+    const ext=/mp4/.test(rec.mimeType)?'mp4':'webm',blob=new Blob(chunks,{type:rec.mimeType});rec=null;
+    try{
+      const P=window.Capacitor&&Capacitor.Plugins,fn='meu-video-'+Date.now()+'.'+ext;
+      if(P&&P.Filesystem&&P.Share){const b64=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result.split(',')[1]);fr.readAsDataURL(blob)});const w=await P.Filesystem.writeFile({path:fn,data:b64,directory:'CACHE'});await P.Share.share({title:'Meu vídeo',url:w.uri})}
+      else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;a.click()}
+      msg('Vídeo exportado! ✅');
+    }catch(e){msg('O salvamento foi cancelado ou falhou. Clique em Exportar para tentar de novo.')}
+  };
+  rec.start(500);play();msg('Exportando em tempo real. Mantenha esta aba aberta até terminar (dura o mesmo tempo do vídeo).');
+};
+$('#key').onclick=()=>{const k=prompt('Cole sua chave da API da Anthropic (começa com sk-ant-). Ela fica salva só neste aparelho.');if(k){localStorage.setItem('ak',k.trim());msg('Chave salva! Agora a IA entende pedidos livres.')}};
+if(!localStorage.getItem('ak'))setTimeout(()=>msg('Para a IA entender pedidos livres, toque em “🔑 Chave da IA”. Sem a chave, só funcionam comandos simples.'),300);
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+refresh();requestAnimationFrame(tick);
+msg('Oi! Envie seus vídeos, fotos e uma música, e me diga como quer a edição. Exemplo: “coloque o texto ‘Minhas férias’ no clipe 1 e deixe tudo em preto e branco”.');
+</script>
+</body>
+</html>
